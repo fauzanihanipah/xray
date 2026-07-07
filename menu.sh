@@ -23,10 +23,11 @@ show_header() {
   local vmess_count=$(count_vmess)
   local vless_count=$(count_vless)
 
-  local xray_st nginx_st db_st
+  local xray_st nginx_st db_st sshws_st
   systemctl is-active --quiet xray     && xray_st="${GREEN}● ON${NC}"  || xray_st="${RED}● OFF${NC}"
   systemctl is-active --quiet nginx    && nginx_st="${GREEN}● ON${NC}" || nginx_st="${RED}● OFF${NC}"
   systemctl is-active --quiet dropbear && db_st="${GREEN}● ON${NC}"    || db_st="${RED}● OFF${NC}"
+  systemctl is-active --quiet sshws    && sshws_st="${GREEN}● ON${NC}" || sshws_st="${RED}● OFF${NC}"
 
   local proto
   systemctl is-active --quiet xray \
@@ -45,7 +46,7 @@ show_header() {
   echo -e "  ${YELLOW}Uptime   ${NC}: ${WHITE}$uptime${NC}"
   echo -e "  ${YELLOW}Network  ${NC}: ${WHITE}$net${NC}"
   echo -e "${CYAN}$LINE${NC}"
-  echo -e "  Xray: $xray_st   Nginx: $nginx_st   Dropbear: $db_st"
+  echo -e "  Xray: $xray_st   Nginx: $nginx_st   Dropbear: $db_st   SSHWS: $sshws_st"
   echo -e "${CYAN}$LINE${NC}"
   echo -e "  ${PURPLE}VMess WS TLS ${NC}(443) : $proto   ${PURPLE}VMess WS nTLS ${NC}(80) : $proto"
   echo -e "  ${PURPLE}VLess WS TLS ${NC}(443) : $proto   ${PURPLE}VLess WS nTLS ${NC}(80) : $proto"
@@ -68,16 +69,19 @@ main_menu() {
   echo -e "${CYAN}$LINE${NC}"
   echo -e "  ${YELLOW}[4]${NC}  Dropbear SSH Management"
   echo -e "${CYAN}$LINE${NC}"
-  echo -e "  ${YELLOW}[5]${NC}  System Information"
+  echo -e "  ${YELLOW}[5]${NC}  SSH WebSocket Management"
+  echo -e "       ${DIM}SSH over WebSocket via /sshws${NC}"
   echo -e "${CYAN}$LINE${NC}"
-  echo -e "  ${YELLOW}[6]${NC}  Change Domain"
+  echo -e "  ${YELLOW}[6]${NC}  System Information"
   echo -e "${CYAN}$LINE${NC}"
-  echo -e "  ${RED}[7]${NC}  Uninstall Script"
+  echo -e "  ${YELLOW}[7]${NC}  Change Domain"
+  echo -e "${CYAN}$LINE${NC}"
+  echo -e "  ${RED}[8]${NC}  Uninstall Script"
   echo -e "${CYAN}$LINE${NC}"
   echo -e "  ${DIM}[0]${NC}  Exit"
   echo -e "${CYAN}$LINE${NC}"
   echo ""
-  echo -ne "  ${WHITE}Pilih menu [0-7]${NC}: "
+  echo -ne "  ${WHITE}Pilih menu [0-8]${NC}: "
   read -r choice
 
   case "$choice" in
@@ -85,9 +89,10 @@ main_menu() {
     2) bash $SCRIPT_DIR/menu/vless.sh ;;
     3) bash $SCRIPT_DIR/menu/nginx.sh ;;
     4) bash $SCRIPT_DIR/menu/dropbear.sh ;;
-    5) bash $SCRIPT_DIR/menu/sysinfo.sh ;;
-    6) bash $SCRIPT_DIR/menu/changedomain.sh ;;
-    7) bash $SCRIPT_DIR/menu/uninstall.sh ;;
+    5) bash $SCRIPT_DIR/menu/sshws.sh ;;
+    6) bash $SCRIPT_DIR/menu/sysinfo.sh ;;
+    7) bash $SCRIPT_DIR/menu/changedomain.sh ;;
+    8) bash $SCRIPT_DIR/menu/uninstall.sh ;;
     0) clear; exit 0 ;;
     *) echo -e "  ${RED}[!] Pilihan tidak valid!${NC}"; sleep 1; main_menu ;;
   esac
