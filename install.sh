@@ -106,7 +106,7 @@ install_deps() {
     dnsutils net-tools \
     openssl ca-certificates \
     cron jq uuid-runtime \
-    iptables 2>/dev/null
+    iptables python3 2>/dev/null
   echo -e "${GREEN}[OK]${NC} Dependensi terinstall"
 }
 
@@ -134,6 +134,127 @@ EOF2
   systemctl enable dropbear 2>/dev/null
   systemctl restart dropbear 2>/dev/null
   echo -e "${GREEN}[OK]${NC} Dropbear terinstall (port: 442, 109, 143)"
+}
+
+# ─── Install SSH WebSocket Proxy ───────────────────────────
+install_sshws() {
+  echo -e "\n${CYAN}[*]${NC} Menginstall SSH WebSocket Proxy..."
+  cat > /usr/local/bin/sshws-proxy.py <<'PYEOF'
+#!/usr/bin/env python3
+import asyncio
+import base64
+import hashlib
+import struct
+
+LISTEN_HOST = "127.0.0.1"
+LISTEN_PORT = 10005
+SSH_HOST = "127.0.0.1"
+SSH_PORT = 442
+GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+async def read_frame(reader):
+    header = await reader.readexactly(2)
+    b1, b2 = header
+    opcode = b1 & 0x0F
+    masked = b2 & 0x80
+    length = b2 & 0x7F
+    if length == 126:
+        length = struct.unpack("!H", await reader.readexactly(2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", await reader.readexactly(8))[0]
+    mask = await reader.readexactly(4) if masked else b""
+    payload = await reader.readexactly(length) if length else b""
+    if masked:
+        payload = bytes(byte ^ mask[i % 4] for i, byte in enumerate(payload))
+    return opcode, payload
+
+def encode_frame(payload):
+    length = len(payload)
+    if length < 126:
+        header = bytes([0x82, length])
+    elif length < 65536:
+        header = bytes([0x82, 126]) + struct.pack("!H", length)
+    else:
+        header = bytes([0x82, 127]) + struct.pack("!Q", length)
+    return header + payload
+
+async def pipe_ws_to_tcp(ws_reader, tcp_writer):
+    try:
+        while True:
+            opcode, payload = await read_frame(ws_reader)
+            if opcode == 8:
+                break
+            if opcode in (1, 2) and payload:
+                tcp_writer.write(payload)
+                await tcp_writer.drain()
+    finally:
+        tcp_writer.close()
+
+async def pipe_tcp_to_ws(tcp_reader, ws_writer):
+    try:
+        while True:
+            data = await tcp_reader.read(16384)
+            if not data:
+                break
+            ws_writer.write(encode_frame(data))
+            await ws_writer.drain()
+    finally:
+        ws_writer.close()
+
+async def handle_client(reader, writer):
+    try:
+        request = await reader.readuntil(b"\r\n\r\n")
+        headers = {}
+        for line in request.decode("latin1").split("\r\n")[1:]:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                headers[k.strip().lower()] = v.strip()
+        key = headers.get("sec-websocket-key")
+        if not key:
+            writer.close(); return
+        accept = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
+        writer.write((
+            "HTTP/1.1 101 Switching Protocols\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+        ).encode())
+        await writer.drain()
+        ssh_reader, ssh_writer = await asyncio.open_connection(SSH_HOST, SSH_PORT)
+        await asyncio.gather(pipe_ws_to_tcp(reader, ssh_writer), pipe_tcp_to_ws(ssh_reader, writer))
+    except Exception:
+        writer.close()
+
+async def main():
+    server = await asyncio.start_server(handle_client, LISTEN_HOST, LISTEN_PORT)
+    async with server:
+        await server.serve_forever()
+
+if __name__ == "__main__":
+    asyncio.run(main())
+PYEOF
+  chmod +x /usr/local/bin/sshws-proxy.py
+
+  cat > /etc/systemd/system/sshws.service <<EOF2
+[Unit]
+Description=SSH WebSocket Proxy
+After=network.target dropbear.service
+Wants=dropbear.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/sshws-proxy.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF2
+
+  systemctl daemon-reload
+  systemctl enable sshws 2>/dev/null
+  systemctl restart sshws 2>/dev/null
+  echo -e "${GREEN}[OK]${NC} SSH WebSocket aktif di path /sshws (internal 127.0.0.1:10005)"
 }
 
 # ─── Install Xray ──────────────────────────────────────────
@@ -243,6 +364,19 @@ server {
         proxy_read_timeout 3600s;
     }
 
+    location /sshws {
+        proxy_redirect off;
+        proxy_pass http://127.0.0.1:10005;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_connect_timeout 60s;
+        proxy_read_timeout 3600s;
+    }
+
     location /vless-ntls {
         proxy_redirect off;
         proxy_pass http://127.0.0.1:10004;
@@ -284,6 +418,19 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_connect_timeout 60s;
+        proxy_read_timeout 3600s;
+    }
+
+    location /sshws {
+        proxy_redirect off;
+        proxy_pass http://127.0.0.1:10005;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_connect_timeout 60s;
         proxy_read_timeout 3600s;
     }
@@ -496,7 +643,7 @@ install_script_files() {
   done
 
   # Download menu scripts
-  for f in vmess vless nginx dropbear sysinfo changedomain uninstall; do
+  for f in vmess vless nginx dropbear sshws sysinfo changedomain uninstall; do
     echo -ne "  Downloading menu/${f}.sh..."
     wget -q --timeout=30 "$RAW/menu/${f}.sh" -O "$SCRIPT_DIR/menu/${f}.sh"
     if [[ $? -ne 0 ]] || [[ ! -s "$SCRIPT_DIR/menu/${f}.sh" ]]; then
@@ -572,6 +719,7 @@ main() {
   install_deps
   install_nginx
   install_dropbear
+  install_sshws
   install_xray
   generate_xray_config
   configure_nginx "$DOMAIN"
@@ -585,6 +733,7 @@ main() {
   systemctl restart xray 2>/dev/null
   systemctl restart nginx 2>/dev/null
   systemctl restart dropbear 2>/dev/null
+  systemctl restart sshws 2>/dev/null
 
   echo ""
   echo -e "${GREEN}╔══════════════════════════════════════════════════╗${NC}"
@@ -593,6 +742,7 @@ main() {
   echo -e "${GREEN}║${NC}  Domain  : ${WHITE}$DOMAIN${NC}"
   echo -e "${GREEN}║${NC}  Xray    : $(systemctl is-active xray 2>/dev/null)"
   echo -e "${GREEN}║${NC}  Nginx   : $(systemctl is-active nginx 2>/dev/null)"
+  echo -e "${GREEN}║${NC}  SSHWS   : $(systemctl is-active sshws 2>/dev/null)"
   echo -e "${GREEN}║${NC}  Jalankan: ${CYAN}vpn${NC}"
   echo -e "${GREEN}╚══════════════════════════════════════════════════╝${NC}"
   echo ""

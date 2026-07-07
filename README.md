@@ -14,6 +14,7 @@
 - ✅ **SSL Otomatis** via acme.sh (Let's Encrypt / ZeroSSL)
 - ✅ **Nginx** sebagai reverse proxy
 - ✅ **Dropbear SSH** (port 442, 109, 143)
+- ✅ **SSH WebSocket** via Nginx path `/sshws` (TLS 443 & non-TLS 80)
 - ✅ **Manajemen akun** lengkap (buat, info, detail, hapus, perpanjang, renew)
 - ✅ **Verifikasi domain** wajib saat install
 - ✅ **Ganti domain** + auto SSL baru
@@ -50,6 +51,7 @@ vpn-script/
     ├── vless.sh        # Menu VLess
     ├── nginx.sh        # Menu Nginx
     ├── dropbear.sh     # Menu Dropbear
+    ├── sshws.sh        # Menu SSH WebSocket
     ├── sysinfo.sh      # Info sistem
     ├── changedomain.sh # Ganti domain
     └── uninstall.sh    # Uninstall
@@ -79,6 +81,9 @@ vpn-script/
 | HTTPS / VMess-VLess TLS | 443 |
 | VMess-VLess non-TLS | 80 |
 | Dropbear SSH | 442, 109, 143 |
+| SSH WebSocket TLS | 443 path `/sshws` |
+| SSH WebSocket non-TLS | 80 path `/sshws` |
+| SSHWS internal proxy | 10005 |
 | Xray VMess TLS (internal) | 10001 |
 | Xray VLess TLS (internal) | 10002 |
 | Xray VMess nTLS (internal) | 10003 |
@@ -93,9 +98,10 @@ vpn-script/
 [2] VLess WebSocket  → Buat/Info/Detail/Hapus/Perpanjang/Renew
 [3] Nginx Management → Start/Stop/Restart/Reload/Renew SSL
 [4] Dropbear SSH     → Start/Stop/Restart/Ubah Port
-[5] System Info      → Info lengkap VPS + services
-[6] Change Domain    → Ganti domain + auto SSL baru
-[7] Uninstall        → Hapus semua komponen
+[5] SSH WebSocket   → Start/Stop/Restart/Log/Payload SSHWS
+[6] System Info      → Info lengkap VPS + services
+[7] Change Domain    → Ganti domain + auto SSL baru
+[8] Uninstall        → Hapus semua komponen
 ```
 
 ---
@@ -120,6 +126,11 @@ vmess://eyJ2IjoiMiIsInBzIjoiLi4uIn0=
 **VLess non-TLS:**
 ```
 vless://UUID@domain.com:80?encryption=none&security=none&type=ws&path=/vless-ntls#name
+```
+
+**SSH WebSocket payload:**
+```
+GET /sshws HTTP/1.1[crlf]Host: domain.com[crlf]Upgrade: websocket[crlf][crlf]
 ```
 
 ---
